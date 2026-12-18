@@ -11,6 +11,46 @@ backfill, ...) is called out under **After uploading**.
 
 ---
 
+## 2026-12-18 — Calendar: missed days, PTO / sick / holiday / notices
+
+### Added
+- **Calendar tab** (employee page). A month grid, Monday first, showing the
+  hours you logged on each day and small badges for marked days. Tap any
+  day to:
+  - **Add a missed day** — enter clock-in, clock-out, and an optional note
+    for a past day you forgot to log. It is saved as a normal session on
+    that day (so it counts in hours, PDFs, CSVs, and Work Week Approval)
+    and recorded in the audit log. Overlapping time already on the day is
+    refused, and today is excluded (use the Clock In button).
+  - **Mark the day** as PTO / vacation, sick, holiday / closed, or a
+    notice with a note. Markers are labels only; they do not add hours.
+- **Past Days now shows those markers.** Marked days appear with a badge and
+  note, and days that have a marker but no log (a PTO week, a holiday) get
+  their own row with a button back to the calendar.
+- **Admin Calendar tab.** Admins add company-wide days (holidays, closures,
+  notices) that appear on every employee's calendar and Past Days, and can
+  see every employee's marked days. Admins can remove company-wide days; an
+  employee's own markers stay theirs to manage.
+- **Admin History shows markers**: a badge on each log row, plus a
+  "Days off & notices" list at the top of each month.
+- New `js/calendardays.js` (month grid + validation logic) with 11 new
+  automated tests (113 total).
+
+### Changed
+- `firestore.rules`: new `calendarDays` collection (personal markers readable
+  by the owner and admins; company-wide markers readable by everyone and
+  writable only by admins; markers are added or deleted, never edited).
+
+### After uploading
+- **Republish `firestore.rules`** (Firebase Console, Firestore Database,
+  Rules, paste, Publish). Without it the Calendar tab loads but marking
+  days is refused.
+- Heads-up: a missed day added for a date older than yesterday has no
+  nightly archive, so the admin dashboard's archive warning will mention it
+  until you run **Archive daily logs** on GitHub with that date.
+
+---
+
 ## 2026-10-23 — View-only page sharing
 
 ### Added

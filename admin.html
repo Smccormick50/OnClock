@@ -54,6 +54,7 @@
     <button class="tab-btn" id="tabPayPeriodBtn">Pay Period</button>
     <button class="tab-btn" id="tabCompletedApprovalsBtn">Completed Approvals</button>
     <button class="tab-btn" id="tabTaskApprovalsBtn">Task Approvals</button>
+    <button class="tab-btn" id="tabCalendarBtn">Calendar</button>
     <button class="tab-btn" id="tabEmployeesBtn">Employees</button>
     <button class="tab-btn" id="tabAuditBtn">Audit Log</button>
   </div>
@@ -131,6 +132,42 @@
     <div id="assignedTasksList"><div class="log-empty">Open this tab to load assigned tasks.</div></div>
   </div>
 
+  <div class="panel" id="calendarTab" style="display:none;">
+    <div class="archive-heading-row">
+      <h2>Calendar</h2>
+      <span class="archive-live-badge">Company days &amp; time off</span>
+    </div>
+    <p class="archive-intro">
+      Add company-wide days (holidays, closures, notices) that show on every employee's calendar and Past Days.
+      Employees' own PTO, sick days, and notices show here too (read only). These are labels only — they don't change hours.
+    </p>
+    <div class="cal-nav">
+      <button class="btn secondary" id="calPrevBtn" aria-label="Previous month">&#8249;</button>
+      <span class="cal-month-label" id="calMonthLabel">—</span>
+      <button class="btn secondary" id="calNextBtn" aria-label="Next month">&#8250;</button>
+      <button class="btn secondary" id="calTodayBtn">Today</button>
+    </div>
+    <div id="calGrid"></div>
+    <div id="calDayPanel" style="display:none;">
+      <h3 id="calDayTitle" class="cal-day-title">—</h3>
+      <div id="calDayMarkers"></div>
+      <div class="cal-box">
+        <h3>Add a company-wide day</h3>
+        <div class="cal-mark-row">
+          <select id="calMarkType">
+            <option value="holiday">Holiday / closed</option>
+            <option value="notice">Notice / reminder</option>
+            <option value="pto">PTO / vacation</option>
+            <option value="sick">Sick day</option>
+          </select>
+          <input type="text" id="calMarkText" maxlength="200" placeholder="e.g. Christmas Day — stores closed">
+          <button class="btn" id="calMarkAddBtn">Add for everyone</button>
+        </div>
+        <div class="status-note" id="calMarkStatus" style="text-align:left;"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="panel" id="employeesTab" style="display:none;">
     <h2>Employees &amp; access</h2>
     <p class="archive-intro">Manage who has administrator access here. Any registered employee can be selected to approve a work week without receiving administrator access.</p>
@@ -156,6 +193,7 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/timeutils.js"></script>
+<script src="js/calendardays.js"></script>
 <script src="js/weeklyapprovals.js"></script>
 <script src="js/pdfexport.js"></script>
 <script src="js/csvexport.js"></script>

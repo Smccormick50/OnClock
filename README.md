@@ -156,6 +156,11 @@ shortly after midnight, whether or not anyone has the app open.
 
 ## Recent additions
 
+- **Calendar** — a Calendar tab on the employee page (and an admin one).
+  Tap a past day to add a whole missed day (clock-in, clock-out, note), or
+  mark any day as PTO, sick, holiday, or a notice. Marked days show in Past
+  Days and in the admin History. Admins can add company-wide days. Markers
+  never change hour totals. Requires republishing `firestore.rules`.
 - **View-only page sharing** — on the new **Shared** tab, an employee
   picks which coworkers can see their live clock status and to-do list
   (personal items plus anything their manager assigned them). It's

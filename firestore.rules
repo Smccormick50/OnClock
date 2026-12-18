@@ -152,6 +152,39 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Calendar day markers: PTO, sick, holiday/closed, and notices. They are
+    // labels only and never change anyone's hours.
+    //   scope 'personal' — one employee's own day; only that employee (and
+    //                      admins, read-only) can see it.
+    //   scope 'company'  — set by an administrator; every signed-in user can
+    //                      see it so it shows on everyone's calendar/history.
+    // A marker is never edited in place: delete it and add a new one.
+    function validCalendarDay(d) {
+      return d.keys().hasOnly(['uid', 'name', 'date', 'type', 'text', 'scope', 'createdAt', 'createdAtIso']) &&
+        d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        d.type in ['pto', 'sick', 'holiday', 'notice'] &&
+        d.text is string && d.text.size() <= 200 &&
+        d.scope in ['personal', 'company'];
+    }
+
+    match /calendarDays/{dayId} {
+      allow read: if isSignedIn() && (
+                    resource.data.scope == 'company'
+                    || resource.data.uid == request.auth.uid
+                    || isAdmin()
+                  );
+
+      allow create: if isSignedIn() && validCalendarDay(request.resource.data) && (
+                    (request.resource.data.scope == 'personal' && request.resource.data.uid == request.auth.uid)
+                    || (request.resource.data.scope == 'company' && request.resource.data.uid == request.auth.uid && isAdmin())
+                  );
+
+      allow delete: if isSignedIn() && (
+                    (resource.data.scope == 'personal' && resource.data.uid == request.auth.uid)
+                    || (resource.data.scope == 'company' && isAdmin())
+                  );
+    }
+
     // Each employee's running to-do list — one doc per user, not tied
     // to a date, since unfinished items should carry over day to day.
     // Only the owner ever writes it. It can also be read by anyone the
