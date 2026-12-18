@@ -63,6 +63,7 @@ function renderHistoryGroups(containerEl, docs, showName) {
     monthCsvBtn.onclick = function () { exportHistoryMonthCsv(month, entries); };
     monthTools.appendChild(monthCsvBtn);
     content.appendChild(monthTools);
+    content.appendChild(buildHistoryMarkerList(month, selectedUid));
 
     var tableWrap = document.createElement("div");
     tableWrap.className = "archive-table-wrap";
@@ -74,7 +75,15 @@ function renderHistoryGroups(containerEl, docs, showName) {
 
     entries.forEach(function (entry) {
       var row = document.createElement("tr");
-      addTextCell(row, fmtHeaderDate(entry.date), "archive-date-cell");
+      var dateCell = document.createElement("td");
+      dateCell.className = "archive-date-cell";
+      dateCell.appendChild(document.createTextNode(fmtHeaderDate(entry.date)));
+      historyMarkersFor(entry.uid, entry.date).forEach(function (marker) {
+        var badge = calBadgeEl(marker);
+        badge.style.marginLeft = "6px";
+        dateCell.appendChild(badge);
+      });
+      row.appendChild(dateCell);
       if (showName) addTextCell(row, entry.name || "Employee");
       var statusCell = document.createElement("td");
       var status = document.createElement("span");
@@ -122,6 +131,48 @@ function renderHistoryGroups(containerEl, docs, showName) {
     group.appendChild(content);
     containerEl.appendChild(group);
   });
+}
+
+// ---------- calendar markers shown in History ----------
+// admin.js keeps window.historyMarkers up to date with every calendarDays
+// doc (company-wide days and each employee's own PTO / sick / notice).
+
+// Markers that apply to one employee on one date: company-wide + theirs.
+function historyMarkersFor(uid, dateStr) {
+  var all = window.historyMarkers || [];
+  return calMarkersByDate(all.filter(function (m) {
+    return m.date === dateStr && (m.scope === "company" || m.uid === uid);
+  }))[dateStr] || [];
+}
+
+// A short "Days off & notices" list at the top of a month group, so days
+// with no log (PTO, holidays) still appear in History.
+function buildHistoryMarkerList(month, selectedUid) {
+  var wrap = document.createElement("div");
+  wrap.className = "cal-month-notes";
+  var markers = calMarkersInMonth(window.historyMarkers || [], month).filter(function (m) {
+    return m.scope === "company" || !selectedUid || m.uid === selectedUid;
+  }).sort(function (a, b) {
+    return String(a.date).localeCompare(String(b.date)) ||
+      String(a.name || "").localeCompare(String(b.name || ""));
+  });
+  if (!markers.length) { wrap.hidden = true; return wrap; }
+  var title = document.createElement("div");
+  title.className = "cal-month-notes-title";
+  title.textContent = "Days off & notices";
+  wrap.appendChild(title);
+  markers.forEach(function (m) {
+    var line = document.createElement("div");
+    line.className = "cal-marker-row";
+    line.appendChild(calBadgeEl(m));
+    var text = document.createElement("span");
+    text.className = "cal-marker-text";
+    var who = m.scope === "company" ? "Everyone" : (m.name || "Employee");
+    text.textContent = fmtHeaderDate(m.date) + " — " + who + (m.text ? ": " + m.text : "");
+    line.appendChild(text);
+    wrap.appendChild(line);
+  });
+  return wrap;
 }
 
 function populateHistoryEmployees(select, docs, previousValue) {

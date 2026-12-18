@@ -126,6 +126,210 @@
     });
   }
 
+  // ---------- calendar: missed days, PTO / sick / holiday / notices ----------
+  // Markers live in the `calendarDays` collection (see firestore.rules) and
+  // are labels only — they never change hour totals. "Add a missed day"
+  // writes a normal session into that day's `entries` doc, exactly as if it
+  // had been clocked, and is recorded in the audit log.
+  var calMonth = calMonthKey(todayStr);
+  var calSelected = null;
+  var calMonthEntries = {}; // date -> day data for the month on screen
+  var calPersonalMarkers = [];
+  var calCompanyMarkers = [];
+  var unsubCalMonth = null;
+  var unsubCalPersonal = null;
+  var unsubCalCompany = null;
+
+  function calAllMarkers() { return calCompanyMarkers.concat(calPersonalMarkers); }
+
+  function subscribeCalendarMarkers() {
+    unsubCalPersonal = db.collection("calendarDays").where("uid", "==", currentUser.uid).onSnapshot(function (snap) {
+      calPersonalMarkers = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); })
+        .filter(function (m) { return m.scope === "personal"; });
+      renderCalendar();
+      renderHistoryList(lastHistoryEntries);
+    }, function (err) { console.error("calendar personal days error", err); });
+    unsubCalCompany = db.collection("calendarDays").where("scope", "==", "company").onSnapshot(function (snap) {
+      calCompanyMarkers = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      renderCalendar();
+      renderHistoryList(lastHistoryEntries);
+    }, function (err) { console.error("calendar company days error", err); });
+  }
+
+  function subscribeCalendarMonth() {
+    if (unsubCalMonth) { unsubCalMonth(); unsubCalMonth = null; }
+    var bounds = calMonthBounds(calMonth);
+    var monthAtSubscribe = calMonth;
+    unsubCalMonth = db.collection("entries")
+      .where("uid", "==", currentUser.uid)
+      .where("date", ">=", bounds.start)
+      .where("date", "<=", bounds.end)
+      .orderBy("date", "desc")
+      .onSnapshot(function (snap) {
+        if (monthAtSubscribe !== calMonth) return;
+        calMonthEntries = {};
+        snap.docs.forEach(function (d) {
+          var data = d.data();
+          calMonthEntries[data.date] = { sessions: data.sessions || [], notes: data.notes || [], completedTodos: data.completedTodos || [] };
+        });
+        renderCalendar();
+      }, function (err) { console.error("calendar month error", err); });
+  }
+
+  function renderCalendar() {
+    var gridEl = document.getElementById("calGrid");
+    if (!gridEl || !currentUser) return;
+    document.getElementById("calMonthLabel").textContent = calMonthLabel(calMonth);
+    var byDate = calMarkersByDate(calAllMarkers());
+    calBuildMonthGrid(gridEl, {
+      monthKey: calMonth,
+      todayStr: todayStr,
+      selectedDate: calSelected,
+      cellInfo: function (dateStr) {
+        var data = calMonthEntries[dateStr];
+        var minutes = data ? totalMinutesFor(data) : 0;
+        return { hoursText: minutes > 0 ? fmtDuration(minutes) : "", tags: byDate[dateStr] || [] };
+      },
+      onSelect: function (dateStr) { calSelected = dateStr; renderCalendar(); }
+    });
+    renderCalendarDay();
+  }
+
+  function renderCalendarDay() {
+    var panel = document.getElementById("calDayPanel");
+    if (!calSelected) { panel.style.display = "none"; return; }
+    panel.style.display = "block";
+    var data = calMonthEntries[calSelected];
+    var minutes = data ? totalMinutesFor(data) : 0;
+    document.getElementById("calDayTitle").textContent = fmtHeaderDate(calSelected);
+    document.getElementById("calDayTotal").textContent = minutes > 0 ? fmtDuration(minutes) : "";
+
+    var listEl = document.getElementById("calDayMarkers");
+    listEl.innerHTML = "";
+    var markers = calMarkersByDate(calAllMarkers())[calSelected] || [];
+    markers.forEach(function (m) {
+      var row = document.createElement("div");
+      row.className = "cal-marker-row";
+      row.appendChild(calBadgeEl(m));
+      var text = document.createElement("span");
+      text.className = "cal-marker-text";
+      text.textContent = (m.text || calTypeLabel(m.type)) + (m.scope === "company" ? " (company-wide)" : "");
+      row.appendChild(text);
+      if (m.scope === "personal") {
+        var del = document.createElement("button");
+        del.className = "cal-marker-del";
+        del.textContent = "\u2715";
+        del.title = "Remove this marker";
+        del.setAttribute("aria-label", "Remove this marker");
+        del.onclick = function () { doDeleteCalendarDay(m.id); };
+        row.appendChild(del);
+      }
+      listEl.appendChild(row);
+    });
+
+    var canAddMissed = calSelected < todayStr;
+    document.getElementById("calMissedBox").style.display = canAddMissed ? "block" : "none";
+    document.getElementById("calOpenLogBtn").style.display = calSelected <= todayStr ? "inline-block" : "none";
+  }
+
+  function calSetStatus(id, message, isError) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = message || "";
+    el.style.color = isError ? "var(--punch-red)" : "";
+  }
+
+  function doAddMissedDay() {
+    var dateStr = calSelected;
+    var inVal = document.getElementById("calMissedIn").value;
+    var outVal = document.getElementById("calMissedOut").value;
+    var note = document.getElementById("calMissedNote").value.trim();
+    var error = calValidateMissedDay(dateStr, todayStr, inVal, outVal);
+    if (error) { calSetStatus("calMissedStatus", error, true); return; }
+    var btn = document.getElementById("calMissedAddBtn");
+    btn.disabled = true;
+    calSetStatus("calMissedStatus", "Saving…", false);
+    entryRef(dateStr).get().then(function (snap) {
+      var existing = snap.exists ? snap.data() : emptyDay();
+      var data = {
+        sessions: clone(existing.sessions || []),
+        notes: clone(existing.notes || []),
+        completedTodos: clone(existing.completedTodos || [])
+      };
+      var clockIn = fromTimeInputValue(dateStr, inVal);
+      var clockOut = fromTimeInputValue(dateStr, outVal);
+      if (calOverlapsExisting(data.sessions, clockIn, clockOut)) {
+        calSetStatus("calMissedStatus", "That overlaps time already logged on this day. Open the full log to change it instead.", true);
+        return null;
+      }
+      data.sessions.push({ clockIn: clockIn, clockOut: clockOut });
+      if (note) data.notes.push({ time: clockOut, text: note });
+      var detail = "Added missed time " + fmtTime(clockIn) + " to " + fmtTime(clockOut) + " CT" +
+        (note ? " with note: " + note : "") + (snap.exists ? "." : " (a day with no earlier log).");
+      return saveDay(dateStr, data, "punch_added", detail).then(function () {
+        document.getElementById("calMissedIn").value = "";
+        document.getElementById("calMissedOut").value = "";
+        document.getElementById("calMissedNote").value = "";
+        calSetStatus("calMissedStatus", "Added " + fmtTime(clockIn) + " to " + fmtTime(clockOut) + " to " + fmtHeaderDate(dateStr) + ".", false);
+      });
+    }).catch(function (err) {
+      console.error("add missed day error", err);
+      calSetStatus("calMissedStatus", "Could not save — check your connection and try again.", true);
+    }).then(function () { btn.disabled = false; });
+  }
+
+  function doAddCalendarDay() {
+    var check = calValidateMarker({
+      date: calSelected,
+      type: document.getElementById("calMarkType").value,
+      text: document.getElementById("calMarkText").value
+    }, "personal");
+    if (!check.ok) { calSetStatus("calMarkStatus", check.error, true); return; }
+    calSetStatus("calMarkStatus", "Saving…", false);
+    db.collection("calendarDays").add({
+      uid: currentUser.uid,
+      name: currentProfile.name || currentProfile.email || "Employee",
+      date: check.value.date,
+      type: check.value.type,
+      text: check.value.text,
+      scope: "personal",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      createdAtIso: new Date().toISOString()
+    }).then(function () {
+      document.getElementById("calMarkText").value = "";
+      calSetStatus("calMarkStatus", "Marked.", false);
+    }).catch(function (err) {
+      console.error("add calendar day error", err);
+      calSetStatus("calMarkStatus", "Could not save. If this keeps happening, the updated Firestore rules may not be published yet.", true);
+    });
+  }
+
+  function doDeleteCalendarDay(id) {
+    db.collection("calendarDays").doc(id).delete().catch(function (err) {
+      console.error("delete calendar day error", err);
+      alert("Could not remove that marker — try again.");
+    });
+  }
+
+  function calGoToMonth(monthKey) {
+    calMonth = monthKey;
+    calSelected = null;
+    calMonthEntries = {};
+    renderCalendar();
+    subscribeCalendarMonth();
+  }
+
+  // Opened from a Past Days row: jump to that day on the calendar.
+  function openCalendarDay(dateStr) {
+    calMonth = calMonthKey(dateStr);
+    calSelected = dateStr;
+    calMonthEntries = {};
+    switchAppTab("calendar");
+    renderCalendar();
+    subscribeCalendarMonth();
+    document.getElementById("calDayPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   // ---------- view-only page sharing ----------
   // A user can name coworkers who may see their live clock status and
   // to-do list, read only (users/{uid}.viewerUids, enforced in
@@ -1587,11 +1791,26 @@
   function renderHistoryList(entries) {
     var listEl = document.getElementById("historyList");
     listEl.innerHTML = "";
-    if (entries.length === 0) {
+    entries = entries || [];
+    // Days with a calendar marker (PTO, sick, holiday, notice) but no log
+    // still belong in the list, so they don't look like missing days. Only
+    // days before today and inside the same 60-day window as the logs.
+    var markersByDay = calMarkersByDate(calAllMarkers());
+    var haveLog = {};
+    entries.forEach(function (e) { haveLog[e.id] = true; });
+    var windowStart = localDateStr(new Date(Date.now() - 60 * 24 * 3600 * 1000));
+    var rows = entries.slice();
+    Object.keys(markersByDay).forEach(function (dateStr) {
+      if (!haveLog[dateStr] && dateStr < todayStr && dateStr >= windowStart) {
+        rows.push({ id: dateStr, data: null, markerOnly: true });
+      }
+    });
+    rows.sort(function (a, b) { return String(b.id).localeCompare(String(a.id)); });
+    if (rows.length === 0) {
       listEl.innerHTML = '<div class="log-empty">No past days logged yet.</div>';
       return;
     }
-    entries.forEach(function (e) {
+    rows.forEach(function (e) {
       var row = document.createElement("div");
       row.className = "history-row" + (e.id === viewedDate ? " active" : "");
       row.style.display = "flex";
@@ -1605,6 +1824,17 @@
       left.style.fontFamily = "'Barlow Condensed', sans-serif";
       left.style.fontWeight = "600";
       left.textContent = fmtHeaderDate(e.id);
+      (markersByDay[e.id] || []).forEach(function (m) {
+        var badge = calBadgeEl(m);
+        badge.style.marginLeft = "8px";
+        left.appendChild(badge);
+        if (m.text) {
+          var noteEl = document.createElement("span");
+          noteEl.className = "cal-history-note";
+          noteEl.textContent = m.text;
+          left.appendChild(noteEl);
+        }
+      });
       var right = document.createElement("div");
       right.style.display = "flex";
       right.style.gap = "10px";
@@ -1613,6 +1843,19 @@
       var total = document.createElement("span");
       total.style.fontFamily = "'Space Mono', monospace";
       total.style.color = "var(--ink-soft)";
+      if (e.markerOnly) {
+        var calBtn = document.createElement("button");
+        calBtn.className = "btn secondary";
+        calBtn.style.padding = "4px 10px";
+        calBtn.style.fontSize = "14px";
+        calBtn.textContent = "Calendar";
+        calBtn.onclick = function () { openCalendarDay(e.id); };
+        right.appendChild(calBtn);
+        row.appendChild(left);
+        row.appendChild(right);
+        listEl.appendChild(row);
+        return;
+      }
       total.textContent = fmtDuration(totalMinutesFor(e.data));
       var viewBtn = document.createElement("button");
       viewBtn.className = "btn secondary";
@@ -1716,6 +1959,7 @@
       pastdays: document.getElementById("pastDaysTab"),
       weekly: document.getElementById("weeklyApprovalTab"),
       approvals: document.getElementById("approvalsTab"),
+      calendar: document.getElementById("calendarTab"),
       shared: document.getElementById("sharedTab")
     };
     var buttons = {
@@ -1724,6 +1968,7 @@
       pastdays: document.getElementById("tabPastDaysBtn"),
       weekly: document.getElementById("tabWeeklyBtn"),
       approvals: document.getElementById("tabApprovalsBtn"),
+      calendar: document.getElementById("tabCalendarBtn"),
       shared: document.getElementById("tabSharedBtn")
     };
     Object.keys(panels).forEach(function (key) {
@@ -1731,6 +1976,10 @@
       buttons[key].classList.toggle("active", key === tab);
     });
     if (tab === "weekly") renderSelectedWorkWeek();
+    if (tab === "calendar") {
+      renderCalendar();
+      if (!unsubCalMonth) subscribeCalendarMonth();
+    }
     // Stop any open read-only shared views (and their Firestore listeners)
     // when navigating away from the Shared tab, rather than leaving them
     // running in the background indefinitely.
@@ -1746,6 +1995,17 @@
     document.getElementById("tabPastDaysBtn").onclick = function () { switchAppTab("pastdays"); };
     document.getElementById("tabWeeklyBtn").onclick = function () { switchAppTab("weekly"); };
     document.getElementById("tabApprovalsBtn").onclick = function () { switchAppTab("approvals"); };
+    document.getElementById("tabCalendarBtn").onclick = function () { switchAppTab("calendar"); };
+    document.getElementById("calPrevBtn").onclick = function () { calGoToMonth(calShiftMonth(calMonth, -1)); };
+    document.getElementById("calNextBtn").onclick = function () { calGoToMonth(calShiftMonth(calMonth, 1)); };
+    document.getElementById("calTodayBtn").onclick = function () {
+      calGoToMonth(calMonthKey(todayStr));
+      calSelected = todayStr;
+      renderCalendar();
+    };
+    document.getElementById("calMissedAddBtn").onclick = doAddMissedDay;
+    document.getElementById("calMarkAddBtn").onclick = doAddCalendarDay;
+    document.getElementById("calOpenLogBtn").onclick = function () { if (calSelected) switchToDate(calSelected); };
     document.getElementById("tabSharedBtn").onclick = function () { switchAppTab("shared"); };
     document.getElementById("saveViewersBtn").onclick = doSaveViewers;
     document.getElementById("previousWeekBtn").onclick = function () {
@@ -1849,6 +2109,7 @@
     subscribeAssignedWeeklyApprovals();
     subscribeMyProfile();
     subscribeSharedWithMe();
+    subscribeCalendarMarkers();
     document.getElementById("approvalWeekPicker").max = todayStr;
   }
 
@@ -1866,6 +2127,13 @@
     if (unsubAssignedApprovals) { unsubAssignedApprovals(); unsubAssignedApprovals = null; }
     if (unsubMyProfile) { unsubMyProfile(); unsubMyProfile = null; }
     if (unsubSharedWithMe) { unsubSharedWithMe(); unsubSharedWithMe = null; }
+    if (unsubCalMonth) { unsubCalMonth(); unsubCalMonth = null; }
+    if (unsubCalPersonal) { unsubCalPersonal(); unsubCalPersonal = null; }
+    if (unsubCalCompany) { unsubCalCompany(); unsubCalCompany = null; }
+    calPersonalMarkers = [];
+    calCompanyMarkers = [];
+    calMonthEntries = {};
+    calSelected = null;
     collapseAllSharedViews();
     docCache = {};
     todoItems = [];

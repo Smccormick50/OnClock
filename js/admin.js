@@ -19,6 +19,10 @@
   var auditDocs = [];
   var completedApprovalDocs = [];
   var assignedTaskDocs = [];
+  var calendarDocs = []; // every calendarDays marker (company-wide + each employee's own)
+  var unsubCalendarDays = null;
+  var calAdminMonth = calMonthKey(selectedDate);
+  var calAdminSelected = null;
 
   function usersCol() { return db.collection("users"); }
   function entryRefFor(uid, dateStr) { return db.collection("entries").doc(entryId(uid, dateStr)); }
@@ -155,6 +159,107 @@
       var listEl = document.getElementById("historyAdminList");
       if (listEl) listEl.innerHTML = '<div class="log-empty">Something went wrong loading archived copies.</div>';
     });
+  }
+
+  // ---------- calendar: company-wide days + everyone's marked days ----------
+  // Admins can read every marker but only add/remove company-wide ones;
+  // an employee's own PTO / sick / notice markers are theirs to manage.
+  function subscribeCalendarDays() {
+    if (unsubCalendarDays) return;
+    unsubCalendarDays = db.collection("calendarDays").onSnapshot(function (snap) {
+      calendarDocs = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      window.historyMarkers = calendarDocs; // read by archives.js to badge History rows
+      renderAdminCalendar();
+      if (unsubArchives) renderCombinedHistory();
+    }, function (err) {
+      console.error("calendar days error", err);
+      var grid = document.getElementById("calGrid");
+      if (grid) grid.innerHTML = '<div class="log-empty">The calendar could not load. Publish the updated Firestore rules, then try again.</div>';
+    });
+  }
+
+  function renderAdminCalendar() {
+    var gridEl = document.getElementById("calGrid");
+    if (!gridEl) return;
+    document.getElementById("calMonthLabel").textContent = calMonthLabel(calAdminMonth);
+    var byDate = calMarkersByDate(calendarDocs);
+    calBuildMonthGrid(gridEl, {
+      monthKey: calAdminMonth,
+      todayStr: selectedDate,
+      selectedDate: calAdminSelected,
+      cellInfo: function (dateStr) { return { hoursText: "", tags: byDate[dateStr] || [] }; },
+      onSelect: function (dateStr) { calAdminSelected = dateStr; renderAdminCalendar(); }
+    });
+    var panel = document.getElementById("calDayPanel");
+    if (!calAdminSelected) { panel.style.display = "none"; return; }
+    panel.style.display = "block";
+    document.getElementById("calDayTitle").textContent = fmtHeaderDate(calAdminSelected);
+    var listEl = document.getElementById("calDayMarkers");
+    listEl.innerHTML = "";
+    var markers = byDate[calAdminSelected] || [];
+    if (!markers.length) {
+      listEl.innerHTML = '<div class="log-empty">Nothing marked on this day.</div>';
+    }
+    markers.forEach(function (m) {
+      var row = document.createElement("div");
+      row.className = "cal-marker-row";
+      row.appendChild(calBadgeEl(m));
+      var text = document.createElement("span");
+      text.className = "cal-marker-text";
+      var who = m.scope === "company" ? "Company-wide" : (m.name || "Employee");
+      text.textContent = who + (m.text ? " — " + m.text : "");
+      row.appendChild(text);
+      if (m.scope === "company") {
+        var del = document.createElement("button");
+        del.className = "cal-marker-del";
+        del.textContent = "\u2715";
+        del.title = "Remove this company-wide day";
+        del.setAttribute("aria-label", "Remove this company-wide day");
+        del.onclick = function () {
+          db.collection("calendarDays").doc(m.id).delete().catch(function (err) {
+            console.error("delete company day error", err);
+            alert("Could not remove that day — try again.");
+          });
+        };
+        row.appendChild(del);
+      }
+      listEl.appendChild(row);
+    });
+  }
+
+  function addCompanyDay() {
+    var status = document.getElementById("calMarkStatus");
+    var check = calValidateMarker({
+      date: calAdminSelected,
+      type: document.getElementById("calMarkType").value,
+      text: document.getElementById("calMarkText").value
+    }, "company");
+    if (!check.ok) { status.textContent = check.error; status.style.color = "var(--punch-red)"; return; }
+    status.textContent = "Saving…";
+    status.style.color = "";
+    db.collection("calendarDays").add({
+      uid: currentUser.uid,
+      name: currentProfile.name || currentProfile.email || "Admin",
+      date: check.value.date,
+      type: check.value.type,
+      text: check.value.text,
+      scope: "company",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      createdAtIso: new Date().toISOString()
+    }).then(function () {
+      document.getElementById("calMarkText").value = "";
+      status.textContent = "Added for everyone.";
+    }).catch(function (err) {
+      console.error("add company day error", err);
+      status.textContent = "Could not save. The updated Firestore rules may not be published yet.";
+      status.style.color = "var(--punch-red)";
+    });
+  }
+
+  function adminCalGoToMonth(monthKey) {
+    calAdminMonth = monthKey;
+    calAdminSelected = null;
+    renderAdminCalendar();
   }
 
   // ---------- audit log ----------
@@ -415,6 +520,7 @@
       payperiod: document.getElementById("payPeriodTab"),
       completed: document.getElementById("completedApprovalsTab"),
       tasks: document.getElementById("taskApprovalsTab"),
+      calendar: document.getElementById("calendarTab"),
       employees: document.getElementById("employeesTab"),
       audit: document.getElementById("auditTab")
     };
@@ -424,6 +530,7 @@
       payperiod: document.getElementById("tabPayPeriodBtn"),
       completed: document.getElementById("tabCompletedApprovalsBtn"),
       tasks: document.getElementById("tabTaskApprovalsBtn"),
+      calendar: document.getElementById("tabCalendarBtn"),
       employees: document.getElementById("tabEmployeesBtn"),
       audit: document.getElementById("tabAuditBtn")
     };
@@ -432,6 +539,7 @@
       buttons[key].classList.toggle("active", key === tab);
     });
     if (tab === "history" && !unsubArchives) subscribeHistory();
+    if (tab === "history" || tab === "calendar") subscribeCalendarDays();
     if (tab === "completed" && !unsubCompletedApprovals) subscribeCompletedApprovals();
     if (tab === "tasks" && !unsubAssignedTasks) subscribeAssignedTasks();
     if (tab === "audit" && !unsubAudit) subscribeAudit();
@@ -1154,6 +1262,15 @@
     document.getElementById("tabPayPeriodBtn").onclick = function () { switchTab("payperiod"); };
     document.getElementById("tabCompletedApprovalsBtn").onclick = function () { switchTab("completed"); };
     document.getElementById("tabTaskApprovalsBtn").onclick = function () { switchTab("tasks"); };
+    document.getElementById("tabCalendarBtn").onclick = function () { switchTab("calendar"); };
+    document.getElementById("calPrevBtn").onclick = function () { adminCalGoToMonth(calShiftMonth(calAdminMonth, -1)); };
+    document.getElementById("calNextBtn").onclick = function () { adminCalGoToMonth(calShiftMonth(calAdminMonth, 1)); };
+    document.getElementById("calTodayBtn").onclick = function () {
+      adminCalGoToMonth(calMonthKey(selectedDate));
+      calAdminSelected = selectedDate;
+      renderAdminCalendar();
+    };
+    document.getElementById("calMarkAddBtn").onclick = addCompanyDay;
     document.getElementById("tabEmployeesBtn").onclick = function () { switchTab("employees"); };
     document.getElementById("tabAuditBtn").onclick = function () { switchTab("audit"); };
     document.getElementById("historyEmployee").onchange = renderCombinedHistory;
