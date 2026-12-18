@@ -959,3 +959,170 @@ header.top .links a, header.top .links button {
   font-weight: 600;
   color: var(--punch-red);
 }
+
+/* ---------- calendar (employee + admin Calendar tabs) ---------- */
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cal-nav .btn { padding: 6px 12px; }
+.cal-month-label {
+  flex: 1;
+  text-align: center;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--pine);
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.cal-dow {
+  text-align: center;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  padding-bottom: 2px;
+}
+.cal-pad { min-height: 58px; }
+.cal-day {
+  min-height: 58px;
+  min-width: 0;
+  padding: 4px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.cal-day.today { border-color: var(--pine); box-shadow: 0 0 0 1px var(--pine) inset; }
+.cal-day.selected { background: var(--pine-tint); border-color: var(--pine); }
+.cal-day.has-hours .cal-num { color: var(--pine); }
+.cal-num {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+.cal-hours {
+  font-family: 'Space Mono', monospace;
+  font-size: 9px;
+  line-height: 1.1;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-tags { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-more { font-size: 9px; color: var(--ink-soft); }
+
+.cal-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.cal-badge-pto { background: var(--pine-tint); color: var(--pine); border: 1px solid var(--pine); }
+.cal-badge-sick { background: #F3DDD8; color: var(--punch-red); border: 1px solid var(--punch-red); }
+.cal-badge-holiday { background: var(--brass-light); color: var(--pine-dark); border: 1px solid var(--brass); }
+.cal-badge-notice { background: var(--paper); color: var(--ink-soft); border: 1px solid var(--ink-soft); }
+
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.cal-legend-note { font-size: 13px; color: var(--ink-soft); margin-left: 4px; }
+
+.cal-box { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.cal-box h3 { margin: 0 0 8px; }
+.cal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cal-mark-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cal-mark-row input[type="text"] { flex: 1 1 180px; min-width: 0; }
+.cal-day-title {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 20px;
+  color: var(--pine);
+  margin: 14px 0 8px;
+}
+
+.cal-marker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.cal-marker-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-marker-del {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+.cal-history-note {
+  margin-left: 6px;
+  font-family: 'Source Sans 3', sans-serif;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.cal-month-notes {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.cal-month-notes-title {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  color: var(--pine);
+  margin-bottom: 2px;
+}
+.cal-box input[type="text"],
+.cal-box select {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Source Sans 3', sans-serif;
+  font-size: 16px; /* iOS: under 16px triggers auto-zoom on focus */
+}
+.cal-box input[type="text"]:focus,
+.cal-box select:focus { outline: 2px solid var(--brass); outline-offset: 1px; }
+#calMissedBox input[type="text"] { width: 100%; margin-top: 4px; }
+@media (max-width: 480px) {
+  .cal-grid { gap: 3px; }
+  .cal-day { padding: 3px 2px; min-height: 54px; }
+  .cal-day .cal-badge { font-size: 8.5px; padding: 1px 3px; }
+  .cal-day .cal-hours { font-size: 8px; letter-spacing: -0.02em; }
+  .cal-mark-row select, .cal-mark-row input[type="text"], .cal-mark-row .btn { flex: 1 1 100%; }
+}
